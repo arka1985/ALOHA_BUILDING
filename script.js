@@ -619,16 +619,6 @@ async function fetchBuildings(bounds, queryArea) {
             buildingsGeoJSON = await fetchBuildingsFromOpenFreeMap(bounds);
         }
 
-        // Display buildings (optional, maybe just for debug or visual confirmation)
-        buildingsLayer = L.geoJSON(buildingsGeoJSON, {
-            style: {
-                color: '#60a5fa',
-                weight: 1,
-                fillColor: '#3b82f6',
-                fillOpacity: 0.7
-            }
-        }).addTo(map);
-
         analyzeImpact(buildingsGeoJSON);
 
     } catch (error) {
@@ -649,6 +639,7 @@ function analyzeImpact(buildings) {
     let redCount = 0;
     let orangeCount = 0;
     let yellowCount = 0;
+    const affectedBuildings = [];
 
     const zones = { red: [], orange: [], yellow: [] };
 
@@ -691,18 +682,47 @@ function analyzeImpact(buildings) {
         if (buildingArea <= 0) return;
         const buildingBbox = turf.bbox(buildingPoly);
 
+        let matchedZone = null;
         if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.red)) {
             redCount++;
+            matchedZone = 'Red';
         } else if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.orange)) {
             orangeCount++;
+            matchedZone = 'Orange';
         } else if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.yellow)) {
             yellowCount++;
+            matchedZone = 'Yellow';
+        }
+
+        if (matchedZone) {
+            affectedBuildings.push({
+                type: 'Feature',
+                properties: Object.assign({}, building.properties, { zone: matchedZone }),
+                geometry: building.geometry
+            });
         }
     });
 
+    if (buildingsLayer) map.removeLayer(buildingsLayer);
+    if (affectedBuildings.length > 0) {
+        buildingsLayer = L.geoJSON({ type: 'FeatureCollection', features: affectedBuildings }, {
+            style: {
+                color: '#60a5fa',
+                weight: 1,
+                fillColor: '#3b82f6',
+                fillOpacity: 0.7
+            },
+            onEachFeature: function (feature, layer) {
+                if (feature.properties && feature.properties.zone) {
+                    layer.bindTooltip(`${feature.properties.zone} Zone Building`);
+                }
+            }
+        }).addTo(map);
+    }
+
     updateCounts(redCount, orangeCount, yellowCount);
     statusMessage.style.color = '';
-    statusMessage.textContent = `Analysis complete (${totalPolygons} buildings checked via ${lastDataSourceLabel}).`;
+    statusMessage.textContent = `Analysis complete: ${affectedBuildings.length} affected (${totalPolygons} buildings checked via ${lastDataSourceLabel}).`;
     showLoading(false);
 }
 

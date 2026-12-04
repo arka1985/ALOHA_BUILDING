@@ -639,6 +639,288 @@
             return { type: 'FeatureCollection', features };
         }
 
+        let lastDataSourceLabel = 'OpenStreetMap';
+
+        function decodeMvtBuildings(buffer, z, tx, ty) {
+            const bytes = new Uint8Array(buffer);
+
+            function readVarint(posObj) {
+                let result = 0;
+                let shift = 0;
+                while (posObj.pos < bytes.length) {
+                    const b = bytes[posObj.pos++];
+                    result |= (b & 0x7f) << shift;
+                    if ((b & 0x80) === 0) return result >>> 0;
+                    shift += 7;
+                }
+                return result >>> 0;
+            }
+
+            function readVarint64Skip(posObj) {
+                while (posObj.pos < bytes.length) {
+                    if ((bytes[posObj.pos++] & 0x80) === 0) return;
+                }
+            }
+
+            function skipField(wireType, posObj) {
+                if (wireType === 0) readVarint64Skip(posObj);
+                else if (wireType === 1) posObj.pos += 8;
+                else if (wireType === 2) {
+                    const len = readVarint(posObj);
+                    posObj.pos += len;
+                } else if (wireType === 5) posObj.pos += 4;
+                else throw new Error('Unsupported protobuf wire type: ' + wireType);
+            }
+
+            function readPackedVarints(end) {
+                const arr = [];
+                const p = { pos: posObjGlobal.pos };
+                while (p.pos < end) {
+                    arr.push(readVarint(p));
+                }
+                posObjGlobal.pos = p.pos;
+                return arr;
+            }
+
+            function zigzag(n) {
+                return (n >>> 1) ^ -(n & 1);
+            }
+
+            function tilePointToLngLat(px, py, extent) {
+                const n = Math.PI - (2 * Math.PI * (ty + py / extent)) / Math.pow(2, z);
+                const lon = ((tx + px / extent) / Math.pow(2, z)) * 360 - 180;
+                const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+                return [lon, lat];
+            }
+
+            function ringSignedArea(ring) {
+                let area = 0;
+                for (let i = 0, len = ring.length; i < len - 1; i++) {
+                    area += (ring[i][0] * ring[i + 1][1]) - (ring[i + 1][0] * ring[i][1]);
+                }
+                return area / 2;
+            }
+
+            function decodeFeatureGeometry(geomInts, extent) {
+                const rings = [];
+                let cx = 0;
+                let cy = 0;
+                let currentRing = null;
+                let i = 0;
+
+                while (i < geomInts.length) {
+                    const cmdInt = geomInts[i++];
+                    const cmd = cmdInt & 0x7;
+                    const count = cmdInt >>> 3;
+
+                    if (cmd === 1) { // MoveTo
+                        for (let c = 0; c < count; c++) {
+                            cx += zigzag(geomInts[i++]);
+                            cy += zigzag(geomInts[i++]);
+                            if (c === 0) {
+                                currentRing = [[cx, cy]];
+                            } else if (currentRing) {
+                                currentRing.push([cx, cy]);
+                            }
+                        }
+                    } else if (cmd === 2) { // LineTo
+                        for (let c = 0; c < count; c++) {
+                            cx += zigzag(geomInts[i++]);
+                            cy += zigzag(geomInts[i++]);
+                            if (currentRing) currentRing.push([cx, cy]);
+                        }
+                    } else if (cmd === 7) { // ClosePath
+                        if (currentRing && currentRing.length >= 3) {
+                            const f = currentRing[0];
+                            const l = currentRing[currentRing.length - 1];
+                            if (f[0] !== l[0] || f[1] !== l[1]) {
+                                currentRing.push([f[0], f[1]]);
+                            }
+                            if (currentRing.length >= 4) {
+                                rings.push(currentRing);
+                            }
+                        }
+                        currentRing = null;
+                    } else {
+                        break;
+                    }
+                }
+
+                if (rings.length === 0) return null;
+
+                const polygons = [];
+                let currentPoly = null;
+                for (const ring of rings) {
+                    const area = ringSignedArea(ring);
+                    const lngLatRing = ring.map(pt => tilePointToLngLat(pt[0], pt[1], extent));
+                    if (area >= 0) {
+                        currentPoly = [lngLatRing];
+                        polygons.push(currentPoly);
+                    } else if (currentPoly) {
+                        currentPoly.push(lngLatRing);
+                    }
+                }
+
+                if (polygons.length === 0) return null;
+                if (polygons.length === 1) {
+                    return { type: 'Polygon', coordinates: polygons[0] };
+                }
+                return { type: 'MultiPolygon', coordinates: polygons };
+            }
+
+            const posObjGlobal = { pos: 0 };
+            const decoder = new TextDecoder('utf-8');
+            const features = [];
+
+            function parseLayer(layerEnd) {
+                let layerName = '';
+                let extent = 4096;
+                const rawFeatures = [];
+
+                while (posObjGlobal.pos < layerEnd) {
+                    const tag = readVarint(posObjGlobal);
+                    const fieldNum = tag >>> 3;
+                    const wireType = tag & 0x7;
+
+                    if (fieldNum === 1 && wireType === 2) {
+                        const len = readVarint(posObjGlobal);
+                        layerName = decoder.decode(bytes.subarray(posObjGlobal.pos, posObjGlobal.pos + len));
+                        posObjGlobal.pos += len;
+                    } else if (fieldNum === 2 && wireType === 2) {
+                        const len = readVarint(posObjGlobal);
+                        const featEnd = posObjGlobal.pos + len;
+                        let featType = 0;
+                        let geomInts = null;
+
+                        while (posObjGlobal.pos < featEnd) {
+                            const fTag = readVarint(posObjGlobal);
+                            const fNum = fTag >>> 3;
+                            const fWire = fTag & 0x7;
+
+                            if (fNum === 3 && fWire === 0) {
+                                featType = readVarint(posObjGlobal);
+                            } else if (fNum === 4 && fWire === 2) {
+                                const gLen = readVarint(posObjGlobal);
+                                geomInts = readPackedVarints(posObjGlobal.pos + gLen);
+                            } else {
+                                skipField(fWire, posObjGlobal);
+                            }
+                        }
+
+                        if (featType === 3 && geomInts) {
+                            rawFeatures.push(geomInts);
+                        }
+                    } else if (fieldNum === 5 && wireType === 0) {
+                        extent = readVarint(posObjGlobal) || 4096;
+                    } else {
+                        skipField(wireType, posObjGlobal);
+                    }
+                }
+
+                if (layerName === 'building') {
+                    for (const geomInts of rawFeatures) {
+                        const geom = decodeFeatureGeometry(geomInts, extent);
+                        if (geom) {
+                            features.push({
+                                type: 'Feature',
+                                properties: { source: 'openfreemap' },
+                                geometry: geom
+                            });
+                        }
+                    }
+                }
+            }
+
+            while (posObjGlobal.pos < bytes.length) {
+                const tag = readVarint(posObjGlobal);
+                const fieldNum = tag >>> 3;
+                const wireType = tag & 0x7;
+                if (fieldNum === 3 && wireType === 2) {
+                    const len = readVarint(posObjGlobal);
+                    parseLayer(posObjGlobal.pos + len);
+                } else {
+                    skipField(wireType, posObjGlobal);
+                }
+            }
+
+            return features;
+        }
+
+        function lonLatToTile(lon, lat, z) {
+            const x = Math.floor(((lon + 180) / 360) * Math.pow(2, z));
+            const latRad = (lat * Math.PI) / 180;
+            const y = Math.floor(
+                ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * Math.pow(2, z)
+            );
+            return [x, y];
+        }
+
+        async function fetchBuildingsFromOpenFreeMap(bounds) {
+            showLoading(true, 'Fetching buildings (OpenFreeMap CDN)...');
+            const tileJsonResp = await fetch('https://tiles.openfreemap.org/planet');
+            if (!tileJsonResp.ok) {
+                throw new Error(`OpenFreeMap metadata failed (HTTP ${tileJsonResp.status})`);
+            }
+            const tileJson = await tileJsonResp.json();
+            const template = tileJson && Array.isArray(tileJson.tiles) && tileJson.tiles[0];
+            if (!template) {
+                throw new Error('OpenFreeMap tile template missing');
+            }
+
+            let z = Math.min(tileJson.maxzoom || 14, 14);
+            const south = bounds.getSouth();
+            const west = bounds.getWest();
+            const north = bounds.getNorth();
+            const east = bounds.getEast();
+
+            let [xMin, yMin] = lonLatToTile(west, north, z);
+            let [xMax, yMax] = lonLatToTile(east, south, z);
+
+            if ((xMax - xMin + 1) * (yMax - yMin + 1) > 49) {
+                z = Math.max(tileJson.minzoom || 13, 13);
+                [xMin, yMin] = lonLatToTile(west, north, z);
+                [xMax, yMax] = lonLatToTile(east, south, z);
+            }
+
+            const tileCoords = [];
+            for (let x = xMin; x <= xMax; x++) {
+                for (let y = yMin; y <= yMax; y++) {
+                    tileCoords.push({ z, x, y });
+                }
+            }
+
+            if (tileCoords.length > 64) {
+                throw new Error('Selected KML area is too large for browser building download.');
+            }
+
+            const tileFeaturesList = await Promise.all(
+                tileCoords.map(async ({ z: tz, x, y }) => {
+                    const url = template.replace('{z}', tz).replace('{x}', x).replace('{y}', y);
+                    const resp = await fetch(url);
+                    if (!resp.ok) {
+                        if (resp.status === 404 || resp.status === 204) return [];
+                        throw new Error(`Tile fetch failed (${resp.status})`);
+                    }
+                    const buf = await resp.arrayBuffer();
+                    return decodeMvtBuildings(buf, tz, x, y);
+                })
+            );
+
+            const targetBbox = [west, south, east, north];
+            const features = [];
+            for (const list of tileFeaturesList) {
+                for (const f of list) {
+                    try {
+                        if (bboxOverlaps(turf.bbox(f), targetBbox)) {
+                            features.push(f);
+                        }
+                    } catch (e) { }
+                }
+            }
+
+            return { type: 'FeatureCollection', features };
+        }
+
         async function fetchBuildings(bounds, queryArea) {
             showLoading(true, 'Fetching OSM data...');
             statusMessage.style.color = '';
@@ -651,12 +933,11 @@
             const bboxFilter = `(${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)})`;
             const areaFilter = buildOverpassPolyFilter(queryArea) || bboxFilter;
 
-            const query = `[out:json][timeout:25];(way["building"]${areaFilter};relation["building"]${areaFilter};);out geom qt;`;
+            const query = `[out:json][timeout:8];(way["building"]${areaFilter};relation["building"]${areaFilter};);out geom qt;`;
 
             const endpoints = [
                 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
                 'https://overpass-api.de/api/interpreter',
-                'https://lz4.overpass-api.de/api/interpreter',
                 'https://overpass.private.coffee/api/interpreter'
             ];
 
@@ -666,14 +947,11 @@
 
                 for (const endpoint of endpoints) {
                     const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 30000);
+                    const timeoutId = setTimeout(() => controller.abort(), 8000);
                     try {
                         console.log('Trying Overpass endpoint:', endpoint);
                         const url = endpoint + '?data=' + encodeURIComponent(query);
-                        const response = await fetch(url, {
-                            headers: { 'Accept': 'application/json' },
-                            signal: controller.signal
-                        });
+                        const response = await fetch(url, { signal: controller.signal });
                         if (!response.ok) {
                             throw new Error(`HTTP ${response.status}`);
                         }
@@ -694,14 +972,15 @@
                     }
                 }
 
-                if (!osmData) {
-                    throw new Error(
-                        'Overpass API request failed on all servers. The area might be too large or rate-limited.' +
-                        (lastError ? ` (${lastError.message})` : '')
-                    );
+                let buildingsGeoJSON = null;
+                if (osmData) {
+                    lastDataSourceLabel = 'OpenStreetMap';
+                    buildingsGeoJSON = overpassToGeoJSON(osmData);
+                } else {
+                    console.warn('All Overpass endpoints failed, falling back to OpenFreeMap:', lastError);
+                    lastDataSourceLabel = 'OpenFreeMap';
+                    buildingsGeoJSON = await fetchBuildingsFromOpenFreeMap(bounds);
                 }
-
-                const buildingsGeoJSON = overpassToGeoJSON(osmData);
 
                 // Display buildings
                 buildingsLayer = L.geoJSON(buildingsGeoJSON, {
@@ -788,7 +1067,8 @@
                 });
 
                 updateCounts(redCount, orangeCount, yellowCount);
-                statusMessage.textContent = `Analysis complete (${totalPolygons} buildings checked).`;
+                statusMessage.style.color = '';
+                statusMessage.textContent = `Analysis complete (${totalPolygons} buildings checked via ${lastDataSourceLabel}).`;
                 showLoading(false);
             }, 100);
         }

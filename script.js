@@ -145,41 +145,157 @@ function processKML(kmlText) {
         map.fitBounds(bounds);
 
         // Fetch buildings
-        fetchBuildings(bounds);
+        const queryArea = threatZonePolygons.features.length > 0
+            ? threatZonePolygons
+            : geojson;
+        fetchBuildings(bounds, queryArea);
 
     } catch (error) {
         console.error(error);
+        statusMessage.style.color = '#fca5a5';
         statusMessage.textContent = 'Error parsing KML: ' + error.message;
         showLoading(false);
     }
 }
 
-async function fetchBuildings(bounds) {
+function buildOverpassPolyFilter(queryArea) {
+    try {
+        const hull = turf.convex(queryArea);
+        if (hull && hull.geometry && hull.geometry.type === 'Polygon') {
+            const ring = hull.geometry.coordinates[0];
+            if (ring && ring.length >= 4) {
+                const coordsStr = ring
+                    .map(pt => `${pt[1].toFixed(6)} ${pt[0].toFixed(6)}`)
+                    .join(' ');
+                return `(poly:"${coordsStr}")`;
+            }
+        }
+    } catch (e) {
+        console.warn('Could not build convex hull filter, falling back to bbox:', e);
+    }
+    return null;
+}
+
+function stitchWayRing(segments) {
+    if (!segments || segments.length === 0) return [];
+    const rings = [];
+    const unused = segments.map(seg => seg.slice());
+
+    while (unused.length > 0) {
+        let current = unused.shift();
+        let changed = true;
+        while (changed && unused.length > 0) {
+            changed = false;
+            const first = current[0];
+            const last = current[current.length - 1];
+            if (first[0] === last[0] && first[1] === last[1]) break;
+
+            for (let i = 0; i < unused.length; i++) {
+                const seg = unused[i];
+                const sFirst = seg[0];
+                const sLast = seg[seg.length - 1];
+                if (last[0] === sFirst[0] && last[1] === sFirst[1]) {
+                    current = current.concat(seg.slice(1));
+                    unused.splice(i, 1);
+                    changed = true;
+                    break;
+                } else if (last[0] === sLast[0] && last[1] === sLast[1]) {
+                    current = current.concat(seg.slice(0, -1).reverse());
+                    unused.splice(i, 1);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (current.length >= 4) {
+            const f = current[0];
+            const l = current[current.length - 1];
+            if (f[0] !== l[0] || f[1] !== l[1]) {
+                current.push([f[0], f[1]]);
+            }
+            rings.push(current);
+        }
+    }
+    return rings;
+}
+
+function overpassToGeoJSON(osmData) {
+    if (!osmData || !Array.isArray(osmData.elements)) {
+        return { type: 'FeatureCollection', features: [] };
+    }
+    if (osmData.elements.some(el => el.type === 'node')) {
+        return osmtogeojson(osmData);
+    }
+
+    const features = [];
+    for (const el of osmData.elements) {
+        if (el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length >= 3) {
+            const ring = el.geometry.map(pt => [pt.lon, pt.lat]);
+            const first = ring[0];
+            const last = ring[ring.length - 1];
+            if (first[0] !== last[0] || first[1] !== last[1]) {
+                ring.push([first[0], first[1]]);
+            }
+            if (ring.length >= 4) {
+                features.push({
+                    type: 'Feature',
+                    id: `way/${el.id}`,
+                    properties: el.tags || {},
+                    geometry: { type: 'Polygon', coordinates: [ring] }
+                });
+            }
+        } else if (el.type === 'relation' && Array.isArray(el.members)) {
+            const outerSegs = [];
+            const innerSegs = [];
+            for (const m of el.members) {
+                if (m.type === 'way' && Array.isArray(m.geometry) && m.geometry.length >= 2) {
+                    const coords = m.geometry.map(pt => [pt.lon, pt.lat]);
+                    if (m.role === 'inner') innerSegs.push(coords);
+                    else outerSegs.push(coords);
+                }
+            }
+            const outerRings = stitchWayRing(outerSegs);
+            const innerRings = stitchWayRing(innerSegs);
+            if (outerRings.length === 1) {
+                features.push({
+                    type: 'Feature',
+                    id: `relation/${el.id}`,
+                    properties: el.tags || {},
+                    geometry: { type: 'Polygon', coordinates: [outerRings[0], ...innerRings] }
+                });
+            } else if (outerRings.length > 1) {
+                features.push({
+                    type: 'Feature',
+                    id: `relation/${el.id}`,
+                    properties: el.tags || {},
+                    geometry: { type: 'MultiPolygon', coordinates: outerRings.map(r => [r]) }
+                });
+            }
+        }
+    }
+    return { type: 'FeatureCollection', features };
+}
+
+async function fetchBuildings(bounds, queryArea) {
     showLoading(true);
+    statusMessage.style.color = '';
     statusMessage.textContent = 'Fetching building data from OpenStreetMap...';
 
     const south = bounds.getSouth();
     const west = bounds.getWest();
     const north = bounds.getNorth();
     const east = bounds.getEast();
+    const bboxFilter = `(${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)})`;
+    const areaFilter = buildOverpassPolyFilter(queryArea) || bboxFilter;
 
     // Overpass API query
-    const query = `
-        [out:json][timeout:25];
-        (
-          way["building"](${south},${west},${north},${east});
-          relation["building"](${south},${west},${north},${east});
-        );
-        out body;
-        >;
-        out skel qt;
-    `;
+    const query = `[out:json][timeout:25];(way["building"]${areaFilter};relation["building"]${areaFilter};);out geom qt;`;
 
     const endpoints = [
+        'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
         'https://overpass-api.de/api/interpreter',
-        'https://overpass.private.coffee/api/interpreter',
         'https://lz4.overpass-api.de/api/interpreter',
-        'https://overpass.osm.ch/api/interpreter'
+        'https://overpass.private.coffee/api/interpreter'
     ];
 
     try {
@@ -192,13 +308,19 @@ async function fetchBuildings(bounds) {
             try {
                 console.log('Trying Overpass endpoint:', endpoint);
                 const url = endpoint + '?data=' + encodeURIComponent(query);
-                const response = await fetch(url, { signal: controller.signal });
+                const response = await fetch(url, {
+                    headers: { 'Accept': 'application/json' },
+                    signal: controller.signal
+                });
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}`);
                 }
                 const data = await response.json();
                 if (!data || !Array.isArray(data.elements)) {
                     throw new Error('Invalid Overpass JSON response');
+                }
+                if (data.remark && data.elements.length === 0) {
+                    throw new Error(data.remark);
                 }
                 osmData = data;
                 break;
@@ -217,7 +339,7 @@ async function fetchBuildings(bounds) {
             );
         }
 
-        const buildingsGeoJSON = osmtogeojson(osmData);
+        const buildingsGeoJSON = overpassToGeoJSON(osmData);
 
         // Display buildings (optional, maybe just for debug or visual confirmation)
         buildingsLayer = L.geoJSON(buildingsGeoJSON, {
@@ -233,6 +355,7 @@ async function fetchBuildings(bounds) {
 
     } catch (error) {
         console.error(error);
+        statusMessage.style.color = '#fca5a5';
         statusMessage.textContent = 'Error fetching buildings: ' + error.message;
         showLoading(false);
     }

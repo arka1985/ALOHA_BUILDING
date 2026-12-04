@@ -398,11 +398,7 @@ function decodeMvtBuildings(buffer, z, tx, ty) {
             }
         }
 
-        if (polygons.length === 0) return null;
-        if (polygons.length === 1) {
-            return { type: 'Polygon', coordinates: polygons[0] };
-        }
-        return { type: 'MultiPolygon', coordinates: polygons };
+        return polygons;
     }
 
     const posObjGlobal = { pos: 0 };
@@ -456,13 +452,15 @@ function decodeMvtBuildings(buffer, z, tx, ty) {
 
         if (layerName === 'building') {
             for (const geomInts of rawFeatures) {
-                const geom = decodeFeatureGeometry(geomInts, extent);
-                if (geom) {
-                    features.push({
-                        type: 'Feature',
-                        properties: { source: 'openfreemap' },
-                        geometry: geom
-                    });
+                const polygons = decodeFeatureGeometry(geomInts, extent);
+                if (polygons && polygons.length > 0) {
+                    for (const polyCoords of polygons) {
+                        features.push({
+                            type: 'Feature',
+                            properties: { source: 'openfreemap' },
+                            geometry: { type: 'Polygon', coordinates: polyCoords }
+                        });
+                    }
                 }
             }
         }

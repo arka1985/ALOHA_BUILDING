@@ -71,6 +71,10 @@
             </div>
         </div>
 
+        {% if error_message %}
+        <div id="status-message" style="color: #fca5a5;">{{ error_message }}</div>
+        {% endif %}
+
         <div class="developer-credits">
             Developed by <strong>Dr. Arkaprabha Sau</strong><br>
             MBBS, MD (Gold Medalist), DPH, PhD (CSE-AI-ML)

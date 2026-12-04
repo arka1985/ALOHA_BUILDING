@@ -16,63 +16,76 @@ app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 # Ensure the upload folder exists
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+def classify_zone_color(name):
+    """Return 'red', 'orange', or 'yellow' for threat zones; None for confidence lines/other features."""
+    text = str(name or "").lower()
+    if "confidence line" in text:
+        return None
+    if "yellow" in text:
+        return "yellow"
+    if "orange" in text:
+        return "orange"
+    if "red" in text:
+        return "red"
+    return None
+
+
 # Function to generate the map and building counts
 def generate_map(kml_path):
     # Load the threat zones from the KML file
-    # Note: 'Aloha Threat Zones' is the standard layer name for ALOHA KMLs, 
-    # but we might need to be flexible if it varies.
     try:
-        # Try reading without specifying layer first to see what's available or just default
-        # But user code specified 'Aloha Threat Zones'. Let's try that, fallback to first layer if fails?
-        # For now, stick to user logic but add error handling.
         try:
             gdf = gpd.read_file(kml_path, layer="Aloha Threat Zones")
-        except ValueError:
-            # Fallback: try reading the first layer found
+        except Exception:
+            # Fallback: try reading the default layer when 'Aloha Threat Zones' is absent
             gdf = gpd.read_file(kml_path)
     except Exception as e:
         print(f"Error reading KML: {e}")
-        return None, None
+        return None, None, f"Error reading KML: {e}"
 
-    # Assign zone colors (modify based on your KML's attribute field)
-    # ALOHA KMLs usually have a 'Name' field like 'Red', 'Orange', 'Yellow'
+    if gdf.empty:
+        return None, None, "No features found in KML file."
+
+    # Keep only polygon threat zones and exclude wind direction confidence lines
+    gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].copy()
     if "Name" in gdf.columns:
-        gdf["zone_color"] = gdf["Name"].apply(
-            lambda x: "yellow" if "Yellow" in str(x) else ("orange" if "Orange" in str(x) else "red")
-        )
+        gdf["zone_color"] = gdf["Name"].apply(classify_zone_color)
+        gdf = gdf[gdf["zone_color"].notna()].copy()
     else:
-        # Fallback if Name is missing, maybe use styleUrl or just assign based on order?
-        # For now, let's assume the user's logic holds for their files.
-        gdf["zone_color"] = "red" # Default
+        gdf["zone_color"] = "red"
 
-    # Fix geometries and reproject to WGS84 for Overpass API
+    if gdf.empty:
+        return None, None, "No Red, Orange, or Yellow threat zone polygons found in KML."
+
+    # Fix geometries and reproject to WGS84
     gdf = gdf.to_crs("EPSG:4326")
     gdf["geometry"] = gdf.geometry.buffer(0)
 
-    # Fetch building data from OpenStreetMap
+    # Fetch building data from Overture Maps
     bbox = gdf.total_bounds  # (minx, miny, maxx, maxy)
     south, west, north, east = bbox[1], bbox[0], bbox[3], bbox[2]
 
     # Validate bounding box coordinates
     if not (-90 <= south <= 90 and -90 <= north <= 90 and -180 <= west <= 180 and -180 <= east <= 180):
-        raise ValueError("Invalid bounding box coordinates.")
+        return None, None, "Invalid bounding box coordinates in KML."
 
     try:
-        import overturemaps
         print("Fetching AI building data from Overture Maps...")
         # overturemaps bbox is (xmin, ymin, xmax, ymax) which is (west, south, east, north)
         buildings_gdf = overturemaps.geodataframe('building', bbox=(west, south, east, north))
         print(f"Fetched {len(buildings_gdf)} buildings from Overture Maps.")
     except ImportError:
-        print("Error: overturemaps is not installed. Please run: pip install overturemaps")
-        return None, None
+        msg = "Error: overturemaps is not installed. Please run: pip install overturemaps"
+        print(msg)
+        return None, None, msg
     except Exception as e:
-        print(f"Error fetching building data from Overture Maps: {e}")
-        return None, None
+        msg = f"Error fetching building data from Overture Maps: {e}"
+        print(msg)
+        return None, None, msg
 
     if buildings_gdf.empty:
         print("No buildings found in Overture Maps for this area.")
-        return [], create_folium_map(gdf, None, south, west, north, east)
+        return [], create_folium_map(gdf, None, south, west, north, east), None
 
     if buildings_gdf.crs is None or buildings_gdf.crs != "EPSG:4326":
         buildings_gdf = buildings_gdf.set_crs("EPSG:4326", allow_override=True)
@@ -83,8 +96,8 @@ def generate_map(kml_path):
     buildings_gdf = buildings_gdf.to_crs(gdf.crs)
     buildings_gdf["geometry"] = buildings_gdf.geometry.buffer(0)
 
-    # Reproject to UTM Zone 45 for area calculations first to speed up geometry ops
-    utm_crs = "EPSG:32645" 
+    # Reproject to local UTM zone for accurate area calculations
+    utm_crs = gdf.estimate_utm_crs() or "EPSG:32645"
     buildings_gdf = buildings_gdf.to_crs(utm_crs)
     gdf_utm = gdf.to_crs(utm_crs)
     
@@ -95,7 +108,7 @@ def generate_map(kml_path):
     buildings_within_zones = gpd.sjoin(buildings_gdf, gdf_utm, how="inner", predicate="intersects")
 
     if buildings_within_zones.empty:
-         return [], create_folium_map(gdf, None, south, west, north, east)
+         return [], create_folium_map(gdf, None, south, west, north, east), None
 
     # Vectorized intersection area calculation (no slow .apply loops!)
     zone_geoms = gpd.GeoSeries(gdf_utm.loc[buildings_within_zones.index_right].geometry.values, index=buildings_within_zones.index)
@@ -138,7 +151,7 @@ def generate_map(kml_path):
     else:
         valid_buildings = gpd.GeoDataFrame(columns=['geometry'], crs="EPSG:4326")
         
-    return counts_data, create_folium_map(gdf, valid_buildings, south, west, north, east, counts_data)
+    return counts_data, create_folium_map(gdf, valid_buildings, south, west, north, east, counts_data), None
 
 def create_folium_map(gdf, buildings_gdf, south, west, north, east, counts_data=None):
     center_lat = (south + north) / 2
@@ -247,11 +260,12 @@ def index():
         
         if file:
             # Save the uploaded file
-            kml_path = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
+            filename = os.path.basename(file.filename)
+            kml_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
             file.save(kml_path)
 
             # Generate the map and building counts
-            counts_data, map_html = generate_map(kml_path)
+            counts_data, map_html, error_message = generate_map(kml_path)
             
             # Format counts for the template
             counts = {'red': 0, 'orange': 0, 'yellow': 0}
@@ -259,10 +273,10 @@ def index():
                 for item in counts_data:
                     counts[item['zone_color']] = item['count']
 
-            return render_template('index.html', map_html=map_html, counts=counts)
+            return render_template('index.html', map_html=map_html, counts=counts, error_message=error_message)
 
     # Default GET request
-    return render_template('index.html', map_html=None, counts=None)
+    return render_template('index.html', map_html=None, counts=None, error_message=None)
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)

@@ -73,10 +73,38 @@ function handleFileUpload(event) {
     reader.readAsText(file);
 }
 
+function isConfidenceLineFeature(feature) {
+    const name = feature.properties && feature.properties.name
+        ? feature.properties.name.toLowerCase()
+        : '';
+    return name.includes('confidence line');
+}
+
+function getZoneColorKey(feature) {
+    if (isConfidenceLineFeature(feature)) return null;
+    const geomType = feature.geometry ? feature.geometry.type : '';
+    if (geomType !== 'Polygon' && geomType !== 'MultiPolygon') return null;
+
+    const name = feature.properties && feature.properties.name
+        ? feature.properties.name.toLowerCase()
+        : '';
+    const styleUrl = (feature.properties && feature.properties.styleUrl ? feature.properties.styleUrl : '').toLowerCase();
+
+    if (name.includes('red') || styleUrl.includes('red')) return 'red';
+    if (name.includes('orange') || styleUrl.includes('orange')) return 'orange';
+    if (name.includes('yellow') || styleUrl.includes('yellow')) return 'yellow';
+    return null;
+}
+
 function processKML(kmlText) {
     try {
         const parser = new DOMParser();
         const kmlDom = parser.parseFromString(kmlText, 'text/xml');
+        const parseError = kmlDom.querySelector('parsererror');
+        if (parseError) {
+            throw new Error('Invalid XML/KML file.');
+        }
+
         const geojson = toGeoJSON.kml(kmlDom);
 
         if (!geojson.features || geojson.features.length === 0) {
@@ -93,11 +121,15 @@ function processKML(kmlText) {
 
         // Add to map
         threatZonesLayer = L.geoJSON(geojson, {
+            filter: function (feature) {
+                return feature.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon');
+            },
             style: function (feature) {
-                let color = '#3388ff';
-                const name = feature.properties.name ? feature.properties.name.toLowerCase() : '';
-                const styleUrl = feature.properties.styleUrl || '';
+                const isConfidence = isConfidenceLineFeature(feature);
+                const name = feature.properties && feature.properties.name ? feature.properties.name.toLowerCase() : '';
+                const styleUrl = (feature.properties && feature.properties.styleUrl ? feature.properties.styleUrl : '').toLowerCase();
 
+                let color = '#3388ff';
                 if (name.includes('red') || styleUrl.includes('red')) color = '#ef4444';
                 else if (name.includes('orange') || styleUrl.includes('orange')) color = '#f97316';
                 else if (name.includes('yellow') || styleUrl.includes('yellow')) color = '#eab308';
@@ -105,13 +137,25 @@ function processKML(kmlText) {
                 return {
                     color: color,
                     fillColor: color,
-                    fillOpacity: 0.3,
-                    weight: 2
+                    fillOpacity: isConfidence ? 0 : 0.3,
+                    dashArray: isConfidence ? '6, 6' : null,
+                    weight: isConfidence ? 1.5 : 2
                 };
             }
         }).addTo(map);
 
-        const bounds = threatZonesLayer.getBounds();
+        const threatZonePolygons = {
+            type: 'FeatureCollection',
+            features: geojson.features.filter(f => getZoneColorKey(f) !== null)
+        };
+        const targetLayerForBounds = threatZonePolygons.features.length > 0
+            ? L.geoJSON(threatZonePolygons)
+            : threatZonesLayer;
+
+        const bounds = targetLayerForBounds.getBounds();
+        if (!bounds.isValid()) {
+            throw new Error('No valid polygon threat zones found in KML.');
+        }
         map.fitBounds(bounds);
 
         fetchBuildings(bounds);
@@ -142,30 +186,48 @@ async function fetchBuildings(bounds) {
         out skel qt;
     `;
 
-    let response;
     const endpoints = [
         'https://overpass-api.de/api/interpreter',
+        'https://overpass.private.coffee/api/interpreter',
         'https://lz4.overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter',
         'https://overpass.osm.ch/api/interpreter'
     ];
-    
-    for (const endpoint of endpoints) {
-        try {
-            console.log('Trying Overpass endpoint:', endpoint);
-            const url = endpoint + '?data=' + encodeURIComponent(query);
-            response = await fetch(url);
-            if (response.ok) break;
-        } catch (e) {
-            console.warn(endpoint + ' failed.');
+
+    try {
+        let osmData = null;
+        let lastError = null;
+
+        for (const endpoint of endpoints) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 30000);
+            try {
+                console.log('Trying Overpass endpoint:', endpoint);
+                const url = endpoint + '?data=' + encodeURIComponent(query);
+                const response = await fetch(url, { signal: controller.signal });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const data = await response.json();
+                if (!data || !Array.isArray(data.elements)) {
+                    throw new Error('Invalid Overpass JSON response');
+                }
+                osmData = data;
+                break;
+            } catch (e) {
+                lastError = e;
+                console.warn(endpoint + ' failed:', e.message || e);
+            } finally {
+                clearTimeout(timeoutId);
+            }
         }
-    }
 
-    if (!response || !response.ok) {
-        throw new Error('Overpass API request failed on all servers. The area might be too large or you are being rate-limited.');
-    }
+        if (!osmData) {
+            throw new Error(
+                'Overpass API request failed on all servers. The area might be too large or rate-limited.' +
+                (lastError ? ` (${lastError.message})` : '')
+            );
+        }
 
-        const osmData = await response.json();
         const buildingsGeoJSON = osmtogeojson(osmData);
 
         // Display buildings
@@ -187,6 +249,10 @@ async function fetchBuildings(bounds) {
     }
 }
 
+function bboxOverlaps(bboxA, bboxB) {
+    return !(bboxA[2] < bboxB[0] || bboxA[0] > bboxB[2] || bboxA[3] < bboxB[1] || bboxA[1] > bboxB[3]);
+}
+
 function analyzeImpact(buildings) {
     showLoading(true, 'Analyzing impact...');
 
@@ -196,71 +262,58 @@ function analyzeImpact(buildings) {
         let orangeCount = 0;
         let yellowCount = 0;
 
-        const zones = { red: null, orange: null, yellow: null };
+        const zones = { red: [], orange: [], yellow: [] };
 
         threatZonesGeoJSON.features.forEach(feature => {
-            const name = feature.properties.name ? feature.properties.name.toLowerCase() : '';
-            const styleUrl = feature.properties.styleUrl || '';
-
-            if (name.includes('red') || styleUrl.includes('red')) zones.red = feature;
-            else if (name.includes('orange') || styleUrl.includes('orange')) zones.orange = feature;
-            else if (name.includes('yellow') || styleUrl.includes('yellow')) zones.yellow = feature;
+            const key = getZoneColorKey(feature);
+            if (key) {
+                zones[key].push({
+                    feature: feature,
+                    bbox: turf.bbox(feature)
+                });
+            }
         });
 
+        const checkZoneList = (buildingPoly, buildingArea, buildingBbox, zoneList) => {
+            for (const zoneEntry of zoneList) {
+                if (!bboxOverlaps(buildingBbox, zoneEntry.bbox)) continue;
+                try {
+                    const intersection = turf.intersect(buildingPoly, zoneEntry.feature);
+                    if (intersection) {
+                        const overlapArea = turf.area(intersection);
+                        if (overlapArea / buildingArea > 0.5) {
+                            return true;
+                        }
+                    }
+                } catch (e) { }
+            }
+            return false;
+        };
+
+        let totalPolygons = 0;
         buildings.features.forEach(building => {
-            // Calculate overlap area
+            if (!building.geometry) return;
             const buildingPoly = building.geometry.type === 'Polygon' ? turf.polygon(building.geometry.coordinates) :
                 building.geometry.type === 'MultiPolygon' ? turf.multiPolygon(building.geometry.coordinates) : null;
 
             if (!buildingPoly) return;
+            totalPolygons++;
 
             const buildingArea = turf.area(buildingPoly);
-            let assigned = false;
+            if (buildingArea <= 0) return;
+            const buildingBbox = turf.bbox(buildingPoly);
 
-            // Check Red
-            if (zones.red && !assigned) {
-                try {
-                    const intersection = turf.intersect(buildingPoly, zones.red);
-                    if (intersection) {
-                        const overlapArea = turf.area(intersection);
-                        if (overlapArea / buildingArea > 0.5) {
-                            redCount++;
-                            assigned = true;
-                        }
-                    }
-                } catch (e) { }
-            }
-
-            // Check Orange
-            if (zones.orange && !assigned) {
-                try {
-                    const intersection = turf.intersect(buildingPoly, zones.orange);
-                    if (intersection) {
-                        const overlapArea = turf.area(intersection);
-                        if (overlapArea / buildingArea > 0.5) {
-                            orangeCount++;
-                            assigned = true;
-                        }
-                    }
-                } catch (e) { }
-            }
-
-            // Check Yellow
-            if (zones.yellow && !assigned) {
-                try {
-                    const intersection = turf.intersect(buildingPoly, zones.yellow);
-                    if (intersection) {
-                        const overlapArea = turf.area(intersection);
-                        if (overlapArea / buildingArea > 0.5) {
-                            yellowCount++;
-                            assigned = true;
-                        }
-                    }
-                } catch (e) { }
+            if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.red)) {
+                redCount++;
+            } else if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.orange)) {
+                orangeCount++;
+            } else if (checkZoneList(buildingPoly, buildingArea, buildingBbox, zones.yellow)) {
+                yellowCount++;
             }
         });
 
         updateCounts(redCount, orangeCount, yellowCount);
+        statusMessage.textContent = `Analysis complete (${totalPolygons} buildings checked).`;
         showLoading(false);
     }, 100);
 }

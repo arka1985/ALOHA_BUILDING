@@ -2,7 +2,7 @@
 const map = L.map('map').setView([20.5937, 78.9629], 5); // Default to India
 
 // Initialize base maps
-const darkMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+const streetMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
     className: 'map-tiles'
@@ -14,35 +14,39 @@ const satelliteMap = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/se
 });
 
 // Add default map
-darkMap.addTo(map);
+streetMap.addTo(map);
 
 // Add layer control positioned on the left
 const baseMaps = {
-    "Dark Map": darkMap,
+    "Street Map": streetMap,
     "Satellite View": satelliteMap
 };
 L.control.layers(baseMaps, null, { position: 'topleft' }).addTo(map);
+
+// State
+let indiaStatesLayer = null;
+let threatZonesLayer = null;
+let buildingsLayer = null;
+let sourcePointLayer = null;
+let threatZonesGeoJSON = null;
+let currentZoneMetrics = null;
 
 // Load India States
 fetch('INDIA/INDIA_STATES.geojson')
     .then(response => response.json())
     .then(data => {
-        L.geoJSON(data, {
+        const isDay = document.body.classList.contains('day-mode');
+        indiaStatesLayer = L.geoJSON(data, {
             style: {
-                color: '#ffffff',
+                color: isDay ? '#334155' : '#ffffff',
                 weight: 1,
                 dashArray: '2, 5',
                 fillOpacity: 0,
-                opacity: 0.7
+                opacity: isDay ? 0.55 : 0.7
             }
         }).addTo(map);
     })
     .catch(err => console.error('Error loading India states:', err));
-
-// State
-let threatZonesLayer = null;
-let buildingsLayer = null;
-let threatZonesGeoJSON = null;
 
 // DOM Elements
 const fileInput = document.getElementById('kml-upload');
@@ -53,6 +57,48 @@ const statusMessage = document.getElementById('status-message');
 const countRed = document.getElementById('count-red');
 const countOrange = document.getElementById('count-orange');
 const countYellow = document.getElementById('count-yellow');
+const distRed = document.getElementById('dist-red');
+const distOrange = document.getElementById('dist-orange');
+const distYellow = document.getElementById('dist-yellow');
+const areaTotalRed = document.getElementById('area-total-red');
+const areaTotalOrange = document.getElementById('area-total-orange');
+const areaTotalYellow = document.getElementById('area-total-yellow');
+const areaExclRed = document.getElementById('area-excl-red');
+const areaExclOrange = document.getElementById('area-excl-orange');
+const areaExclYellow = document.getElementById('area-excl-yellow');
+const themeToggle = document.getElementById('theme-toggle');
+const themeDayOption = themeToggle ? themeToggle.querySelector('.theme-day') : null;
+const themeNightOption = themeToggle ? themeToggle.querySelector('.theme-night') : null;
+
+function applyTheme(mode) {
+    const isDay = mode === 'day';
+    document.body.classList.toggle('day-mode', isDay);
+
+    if (themeToggle && themeDayOption && themeNightOption) {
+        themeDayOption.classList.toggle('active', isDay);
+        themeNightOption.classList.toggle('active', !isDay);
+        themeToggle.setAttribute('aria-checked', String(isDay));
+        themeToggle.setAttribute('title', isDay ? 'Switch to Night Mode' : 'Switch to Day Mode');
+    }
+
+    if (indiaStatesLayer) {
+        indiaStatesLayer.setStyle({
+            color: isDay ? '#334155' : '#ffffff',
+            opacity: isDay ? 0.55 : 0.7
+        });
+    }
+}
+
+const savedTheme = localStorage.getItem('aloha-theme') === 'day' ? 'day' : 'night';
+applyTheme(savedTheme);
+
+if (themeToggle) {
+    themeToggle.addEventListener('click', function () {
+        const nextTheme = document.body.classList.contains('day-mode') ? 'night' : 'day';
+        applyTheme(nextTheme);
+        localStorage.setItem('aloha-theme', nextTheme);
+    });
+}
 
 // Event Listeners
 fileInput.addEventListener('change', handleFileUpload);
@@ -96,6 +142,159 @@ function getZoneColorKey(feature) {
     return null;
 }
 
+function extractSourcePoint(geojson) {
+    if (!geojson || !Array.isArray(geojson.features)) return null;
+    for (const feature of geojson.features) {
+        if (!feature.geometry || feature.geometry.type !== 'Point') continue;
+        const name = feature.properties && feature.properties.name
+            ? String(feature.properties.name).toLowerCase()
+            : '';
+        if (name.includes('source')) {
+            const coords = feature.geometry.coordinates;
+            if (Array.isArray(coords) && coords.length >= 2) {
+                return turf.point([coords[0], coords[1]]);
+            }
+        }
+    }
+    return null;
+}
+
+function formatDistance(meters) {
+    if (meters === null || meters === undefined || !Number.isFinite(meters)) return 'N/A';
+    if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
+    return `${Math.round(meters).toLocaleString()} m`;
+}
+
+function formatArea(areaM2) {
+    if (areaM2 === null || areaM2 === undefined || !Number.isFinite(areaM2)) return '--';
+    if (areaM2 >= 100000) return `${(areaM2 / 1000000).toFixed(2)} km²`;
+    return `${Math.round(areaM2).toLocaleString()} m²`;
+}
+
+function cleanZoneFeature(feature) {
+    const polyFeature = {
+        type: 'Feature',
+        properties: {},
+        geometry: feature.geometry
+    };
+    try {
+        return turf.cleanCoords(polyFeature);
+    } catch (e) {
+        return polyFeature;
+    }
+}
+
+function unionFeatures(featureList) {
+    if (!featureList || featureList.length === 0) return null;
+    let merged = cleanZoneFeature(featureList[0]);
+    for (let i = 1; i < featureList.length; i++) {
+        try {
+            const next = turf.union(merged, cleanZoneFeature(featureList[i]));
+            if (next) merged = next;
+        } catch (e) {
+            console.warn('Union failed for zone polygon:', e);
+        }
+    }
+    return merged;
+}
+
+function safeDifferenceArea(outerFeature, innerFeature, outerTotalArea, innerTotalArea) {
+    if (!outerFeature) return null;
+    if (!innerFeature) return outerTotalArea;
+    try {
+        const diff = turf.difference(outerFeature, innerFeature);
+        if (!diff) {
+            try {
+                if (turf.booleanWithin(outerFeature, innerFeature)) return 0;
+            } catch (e) { }
+            return Math.max(0, outerTotalArea - innerTotalArea);
+        }
+        return turf.area(diff);
+    } catch (e) {
+        console.warn('Difference failed, using area fallback:', e);
+        return Math.max(0, outerTotalArea - innerTotalArea);
+    }
+}
+
+function computeMaxDistanceFromSource(zoneFeature, sourcePoint) {
+    if (!zoneFeature || !sourcePoint) return null;
+    let maxDist = null;
+    turf.coordEach(zoneFeature, function (coord) {
+        if (!Array.isArray(coord) || coord.length < 2) return;
+        const d = turf.distance(sourcePoint, turf.point([coord[0], coord[1]]), { units: 'meters' });
+        if (maxDist === null || d > maxDist) {
+            maxDist = d;
+        }
+    });
+    return maxDist;
+}
+
+function computeZoneMetrics(geojson, sourcePoint) {
+    const grouped = { red: [], orange: [], yellow: [] };
+    geojson.features.forEach(feature => {
+        const key = getZoneColorKey(feature);
+        if (key) grouped[key].push(feature);
+    });
+
+    const unions = {
+        red: unionFeatures(grouped.red),
+        orange: unionFeatures(grouped.orange),
+        yellow: unionFeatures(grouped.yellow)
+    };
+
+    const totalAreas = {
+        red: unions.red ? turf.area(unions.red) : null,
+        orange: unions.orange ? turf.area(unions.orange) : null,
+        yellow: unions.yellow ? turf.area(unions.yellow) : null
+    };
+
+    const innerForYellow = unionFeatures([unions.red, unions.orange].filter(Boolean));
+    const innerForYellowArea = innerForYellow ? turf.area(innerForYellow) : 0;
+
+    const exclAreas = {
+        red: totalAreas.red,
+        orange: safeDifferenceArea(unions.orange, unions.red, totalAreas.orange, totalAreas.red || 0),
+        yellow: safeDifferenceArea(unions.yellow, innerForYellow, totalAreas.yellow, innerForYellowArea)
+    };
+
+    const metrics = {};
+    for (const key of ['red', 'orange', 'yellow']) {
+        const zoneUnion = unions[key];
+        if (!zoneUnion) {
+            metrics[key] = {
+                hasZone: false,
+                maxDistText: '--',
+                totalAreaText: '--',
+                exclusiveAreaText: '--'
+            };
+            continue;
+        }
+        const maxDistM = computeMaxDistanceFromSource(zoneUnion, sourcePoint);
+        metrics[key] = {
+            hasZone: true,
+            maxDistText: formatDistance(maxDistM),
+            totalAreaText: formatArea(totalAreas[key]),
+            exclusiveAreaText: formatArea(exclAreas[key])
+        };
+    }
+    return metrics;
+}
+
+function bindThreatZoneTooltips(countsByZone) {
+    if (!threatZonesLayer || !currentZoneMetrics) return;
+    threatZonesLayer.eachLayer(function (layer) {
+        const key = getZoneColorKey(layer.feature);
+        if (!key || !currentZoneMetrics[key]) return;
+        const m = currentZoneMetrics[key];
+        const label = key.charAt(0).toUpperCase() + key.slice(1);
+        const countPart = countsByZone ? `Buildings: ${countsByZone[key]} | ` : '';
+        layer.unbindTooltip();
+        layer.bindTooltip(
+            `${label} Zone | ${countPart}Max Dist: ${m.maxDistText} | Total Area: ${m.totalAreaText} | Exclusive Area: ${m.exclusiveAreaText}`
+        );
+    });
+}
+
 function processKML(kmlText) {
     try {
         const parser = new DOMParser();
@@ -116,8 +315,17 @@ function processKML(kmlText) {
         // Clear existing layers
         if (threatZonesLayer) map.removeLayer(threatZonesLayer);
         if (buildingsLayer) map.removeLayer(buildingsLayer);
+        if (sourcePointLayer) {
+            map.removeLayer(sourcePointLayer);
+            sourcePointLayer = null;
+        }
 
         updateCounts(0, 0, 0);
+        resetZoneMetrics();
+
+        const sourcePoint = extractSourcePoint(geojson);
+        currentZoneMetrics = computeZoneMetrics(geojson, sourcePoint);
+        updateZoneMetrics(currentZoneMetrics);
 
         // Add to map
         threatZonesLayer = L.geoJSON(geojson, {
@@ -144,6 +352,19 @@ function processKML(kmlText) {
             }
         }).addTo(map);
 
+        bindThreatZoneTooltips(null);
+
+        if (sourcePoint) {
+            const [srcLon, srcLat] = sourcePoint.geometry.coordinates;
+            sourcePointLayer = L.circleMarker([srcLat, srcLon], {
+                radius: 6,
+                color: '#ffffff',
+                weight: 2,
+                fillColor: '#ef4444',
+                fillOpacity: 1
+            }).bindTooltip('ALOHA Source Point').addTo(map);
+        }
+
         const threatZonePolygons = {
             type: 'FeatureCollection',
             features: geojson.features.filter(f => getZoneColorKey(f) !== null)
@@ -165,7 +386,7 @@ function processKML(kmlText) {
 
     } catch (error) {
         console.error(error);
-        statusMessage.style.color = '#fca5a5';
+        statusMessage.style.color = 'var(--error-text)';
         statusMessage.textContent = 'Error parsing KML: ' + error.message;
         showLoading(false);
     }
@@ -634,7 +855,7 @@ async function fetchBuildings(bounds, queryArea) {
 
     } catch (error) {
         console.error(error);
-        statusMessage.style.color = '#fca5a5';
+        statusMessage.style.color = 'var(--error-text)';
         statusMessage.textContent = 'Error fetching buildings: ' + error.message;
         showLoading(false);
     }
@@ -734,6 +955,7 @@ function analyzeImpact(buildings) {
         }
 
         updateCounts(redCount, orangeCount, yellowCount);
+        bindThreatZoneTooltips({ red: redCount, orange: orangeCount, yellow: yellowCount });
         statusMessage.style.color = '';
         statusMessage.textContent = `Analysis complete: ${affectedBuildings.length} affected (${totalPolygons} buildings checked via ${lastDataSourceLabel}).`;
         showLoading(false);
@@ -744,6 +966,27 @@ function updateCounts(r, o, y) {
     countRed.textContent = r;
     countOrange.textContent = o;
     countYellow.textContent = y;
+}
+
+function resetZoneMetrics() {
+    updateZoneMetrics({
+        red: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' },
+        orange: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' },
+        yellow: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' }
+    });
+}
+
+function updateZoneMetrics(metrics) {
+    if (!metrics) return;
+    if (distRed) distRed.textContent = metrics.red.maxDistText;
+    if (distOrange) distOrange.textContent = metrics.orange.maxDistText;
+    if (distYellow) distYellow.textContent = metrics.yellow.maxDistText;
+    if (areaTotalRed) areaTotalRed.textContent = metrics.red.totalAreaText;
+    if (areaTotalOrange) areaTotalOrange.textContent = metrics.orange.totalAreaText;
+    if (areaTotalYellow) areaTotalYellow.textContent = metrics.yellow.totalAreaText;
+    if (areaExclRed) areaExclRed.textContent = metrics.red.exclusiveAreaText;
+    if (areaExclOrange) areaExclOrange.textContent = metrics.orange.exclusiveAreaText;
+    if (areaExclYellow) areaExclYellow.textContent = metrics.yellow.exclusiveAreaText;
 }
 
 function showLoading(show, text = 'Loading...') {

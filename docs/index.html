@@ -17,6 +17,7 @@
 
     <style>
         :root {
+            --bg-color: #111;
             --glass-bg: rgba(20, 20, 30, 0.75);
             --glass-border: rgba(255, 255, 255, 0.1);
             --text-primary: #ffffff;
@@ -26,6 +27,40 @@
             --red-zone: #ef4444;
             --orange-zone: #f97316;
             --yellow-zone: #eab308;
+            --title-gradient: linear-gradient(to right, #fff, #ccc);
+            --btn-bg: rgba(255, 255, 255, 0.05);
+            --btn-hover-bg: rgba(255, 255, 255, 0.1);
+            --btn-hover-border: rgba(255, 255, 255, 0.3);
+            --card-bg: rgba(255, 255, 255, 0.03);
+            --card-hover-bg: rgba(255, 255, 255, 0.06);
+            --panel-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            --toggle-bg: rgba(255, 255, 255, 0.08);
+            --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+            --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+            --spinner-track: rgba(255, 255, 255, 0.1);
+            --divider-color: rgba(255, 255, 255, 0.1);
+            --error-text: #fca5a5;
+        }
+
+        body.day-mode {
+            --bg-color: #e5e7eb;
+            --glass-bg: rgba(255, 255, 255, 0.85);
+            --glass-border: rgba(15, 23, 42, 0.12);
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --title-gradient: linear-gradient(to right, #0f172a, #334155);
+            --btn-bg: rgba(15, 23, 42, 0.05);
+            --btn-hover-bg: rgba(15, 23, 42, 0.1);
+            --btn-hover-border: rgba(15, 23, 42, 0.28);
+            --card-bg: rgba(15, 23, 42, 0.04);
+            --card-hover-bg: rgba(15, 23, 42, 0.08);
+            --panel-shadow: 0 8px 32px rgba(15, 23, 42, 0.16);
+            --toggle-bg: rgba(15, 23, 42, 0.08);
+            --scrollbar-thumb: rgba(15, 23, 42, 0.22);
+            --scrollbar-thumb-hover: rgba(15, 23, 42, 0.35);
+            --spinner-track: rgba(15, 23, 42, 0.12);
+            --divider-color: rgba(15, 23, 42, 0.12);
+            --error-text: #dc2626;
         }
 
         * {
@@ -39,7 +74,8 @@
             height: 100vh;
             width: 100vw;
             overflow: hidden;
-            background-color: #111;
+            background-color: var(--bg-color);
+            transition: background-color 0.3s ease;
         }
 
         #map {
@@ -49,12 +85,18 @@
             width: 100vw;
             height: 100vh;
             z-index: 1;
-            background: #111; /* Dark background before tiles load */
+            background: var(--bg-color); /* Background before tiles load */
+            transition: background 0.3s ease;
         }
         
         /* Magic CSS to turn Light OpenStreetMap into Dark Mode! */
         .map-tiles {
             filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+            transition: filter 0.3s ease;
+        }
+
+        body.day-mode .map-tiles {
+            filter: none;
         }
 
         .glass-panel {
@@ -73,29 +115,75 @@
             border-radius: 24px;
             padding: 24px;
             z-index: 1000;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            box-shadow: var(--panel-shadow);
             color: var(--text-primary);
-            transition: transform 0.3s ease;
+            transition: transform 0.3s ease, background 0.3s ease, color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .header-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
         }
 
         .header h1 {
-            font-size: 1.5rem;
+            font-size: 1.25rem;
             font-weight: 600;
-            margin-bottom: 4px;
-            background: linear-gradient(to right, #fff, #ccc);
+            margin-bottom: 0;
+            background: var(--title-gradient);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
         }
 
-        .header p {
-            font-size: 0.9rem;
+        .theme-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding: 3px;
+            background: var(--toggle-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 999px;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.25s ease;
+        }
+
+        .theme-toggle:hover {
+            border-color: var(--btn-hover-border);
+        }
+
+        .theme-option {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 8px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 600;
             color: var(--text-secondary);
-            margin-bottom: 20px;
+            transition: all 0.25s ease;
+            line-height: 1.2;
+        }
+
+        .theme-option.active {
+            background: var(--accent-color);
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
+        }
+
+        .header p {
+            font-size: 0.86rem;
+            line-height: 1.35;
+            color: var(--text-secondary);
+            margin-bottom: 16px;
         }
 
         .upload-section {
-            margin-bottom: 24px;
+            margin-bottom: 16px;
         }
 
         .upload-btn {
@@ -105,17 +193,60 @@
             gap: 10px;
             width: 100%;
             padding: 12px;
-            background: rgba(255, 255, 255, 0.05);
+            background: var(--btn-bg);
             border: 1px dashed var(--glass-border);
             border-radius: 12px;
             cursor: pointer;
             transition: all 0.2s ease;
             font-weight: 500;
+            color: var(--text-primary);
         }
 
         .upload-btn:hover {
-            background: rgba(255, 255, 255, 0.1);
-            border-color: rgba(255, 255, 255, 0.3);
+            background: var(--btn-hover-bg);
+            border-color: var(--btn-hover-border);
+        }
+
+        .resource-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        .action-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 10px;
+            background: var(--btn-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 10px;
+            color: var(--text-primary);
+            font-size: 0.75rem;
+            font-weight: 500;
+            text-decoration: none;
+            text-align: center;
+            line-height: 1.2;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .action-btn:hover {
+            background: var(--btn-hover-bg);
+            border-color: var(--btn-hover-border);
+            transform: translateY(-1px);
+        }
+
+        .action-btn.primary-resource {
+            border-color: rgba(79, 70, 229, 0.45);
         }
 
         .file-status {
@@ -136,17 +267,17 @@
 
         .stat-card {
             display: flex;
-            align-items: center;
-            gap: 16px;
-            padding: 16px;
-            background: rgba(255, 255, 255, 0.03);
+            align-items: flex-start;
+            gap: 14px;
+            padding: 14px 16px;
+            background: var(--card-bg);
             border-radius: 16px;
             border: 1px solid transparent;
             transition: all 0.2s ease;
         }
 
         .stat-card:hover {
-            background: rgba(255, 255, 255, 0.06);
+            background: var(--card-hover-bg);
             transform: translateY(-2px);
         }
 
@@ -181,26 +312,72 @@
 
         .zone-icon {
             font-size: 1.5rem;
+            line-height: 1.2;
             animation: flash 2s infinite ease-in-out;
         }
 
+        .stat-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .stat-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
         .stat-info h3 {
-            font-size: 0.85rem;
-            font-weight: 500;
+            font-size: 0.9rem;
+            font-weight: 600;
             color: var(--text-secondary);
-            margin-bottom: 2px;
+            margin-bottom: 0;
+        }
+
+        .stat-count-wrap {
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
         }
 
         .stat-info .count {
-            font-size: 1.5rem;
+            font-size: 1.45rem;
             font-weight: 700;
             color: var(--text-primary);
-            margin-right: 4px;
         }
 
         .stat-info .label {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             color: var(--text-secondary);
+        }
+
+        .zone-metrics {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid var(--divider-color);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .metric-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.78rem;
+        }
+
+        .metric-label {
+            color: var(--text-secondary);
+        }
+
+        .metric-value {
+            color: var(--text-primary);
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
 
         #loading-indicator {
@@ -216,7 +393,7 @@
         .spinner {
             width: 16px;
             height: 16px;
-            border: 2px solid rgba(255, 255, 255, 0.1);
+            border: 2px solid var(--spinner-track);
             border-top-color: var(--accent-color);
             border-radius: 50%;
             animation: spin 1s linear infinite;
@@ -239,10 +416,77 @@
             color: var(--text-secondary);
         }
 
+        .guide-section {
+            margin-top: 16px;
+            padding: 12px 14px;
+            background: var(--card-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 14px;
+            font-size: 0.76rem;
+            line-height: 1.45;
+            color: var(--text-secondary);
+        }
+
+        .guide-section summary {
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.82rem;
+            color: var(--text-primary);
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .guide-section summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .guide-section summary::after {
+            content: "▾";
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            transition: transform 0.2s ease;
+        }
+
+        .guide-section:not([open]) summary::after {
+            transform: rotate(-90deg);
+        }
+
+        .guide-content {
+            margin-top: 10px;
+            padding-top: 8px;
+            border-top: 1px solid var(--divider-color);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .guide-block h4 {
+            font-size: 0.77rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 3px;
+        }
+
+        .guide-block ul {
+            padding-left: 16px;
+            margin: 0;
+        }
+
+        .guide-block li {
+            margin-bottom: 3px;
+        }
+
+        .guide-block strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
         .developer-credits {
-            margin-top: auto;
-            padding-top: 20px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--divider-color);
             font-size: 0.8rem;
             color: var(--text-secondary);
             text-align: center;
@@ -265,12 +509,12 @@
         }
 
         ::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.2);
+            background: var(--scrollbar-thumb);
             border-radius: 3px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.3);
+            background: var(--scrollbar-thumb-hover);
         }
     </style>
 </head>
@@ -281,8 +525,14 @@
 
     <div class="glass-panel">
         <div class="header">
-            <h1>ALOHA Threat Analyzer</h1>
-            <p>Upload .kml to count buildings in threat zones</p>
+            <div class="header-top">
+                <h1>ALOHA Threat Analyzer</h1>
+                <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Toggle Day and Night mode" title="Switch to Day Mode">
+                    <span class="theme-option theme-day" data-mode="day">☀️ Day</span>
+                    <span class="theme-option theme-night active" data-mode="night">🌙 Night</span>
+                </button>
+            </div>
+            <p>An AI-Assisted Tool for Emergency Preparedness and Response Assistance</p>
         </div>
 
         <div class="upload-section">
@@ -291,33 +541,104 @@
                 <span id="upload-text">Upload KML File</span>
             </label>
             <input type="file" id="kml-upload" accept=".kml" hidden>
+
+            <div class="resource-actions">
+                <a href="uploads/AIIHPH_BN_CAMPUS_AMMONIA.kml" download="AIIHPH_BN_CAMPUS_AMMONIA.kml" class="action-btn primary-resource">
+                    <span>📥</span>
+                    <span>Download AIIHPH BN Campus KML</span>
+                </a>
+                <div class="action-row">
+                    <a href="GoogleEarthProSetup.exe" download="GoogleEarthProSetup.exe" class="action-btn">
+                        <span>🌍</span>
+                        <span>Google Earth Pro (Win)</span>
+                    </a>
+                    <a href="https://www.google.com/earth/about/versions/" target="_blank" rel="noopener noreferrer" class="action-btn">
+                        <span>🌐</span>
+                        <span>Other Earth Versions</span>
+                    </a>
+                </div>
+            </div>
         </div>
 
         <div class="stats-container">
             <div class="stat-card red-zone">
                 <div class="zone-icon">🔴</div>
                 <div class="stat-info">
-                    <h3>Red Zone</h3>
-                    <span class="count" id="count-red">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Red Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-red">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-red">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-red">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-red">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <div class="stat-card orange-zone">
                 <div class="zone-icon">🟠</div>
                 <div class="stat-info">
-                    <h3>Orange Zone</h3>
-                    <span class="count" id="count-orange">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Orange Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-orange">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-orange">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-orange">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-orange">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <div class="stat-card yellow-zone">
                 <div class="zone-icon">🟡</div>
                 <div class="stat-info">
-                    <h3>Yellow Zone</h3>
-                    <span class="count" id="count-yellow">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Yellow Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-yellow">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-yellow">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-yellow">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-yellow">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -328,6 +649,28 @@
         </div>
 
         <div id="status-message"></div>
+
+        <details class="guide-section" open>
+            <summary>Quick Guide &amp; Interpretation</summary>
+            <div class="guide-content">
+                <div class="guide-block">
+                    <h4>Google Earth Pro &amp; KML</h4>
+                    <ul>
+                        <li>Install <strong>Google Earth Pro (Win)</strong> or choose another OS from <strong>Other Earth Versions</strong>.</li>
+                        <li>Download the <strong>AIIHPH BN Campus KML</strong> (or your ALOHA export) and open it via <strong>File &rarr; Open</strong> to view 3D terrain, confidence lines, and landmarks.</li>
+                    </ul>
+                </div>
+                <div class="guide-block">
+                    <h4>Native Map &amp; Result Interpretation</h4>
+                    <ul>
+                        <li>Click <strong>Upload KML File</strong> to map threat zones and automatically fetch affected buildings.</li>
+                        <li><strong>Building Count:</strong> Structures with &gt;50% footprint inside a zone, prioritized by severity (<strong>Red &gt; Orange &gt; Yellow</strong>) without double-counting.</li>
+                        <li><strong>Max Dist. from Source:</strong> Furthest reach from the <em>ALOHA Source Point</em> (<code>N/A</code> if absent).</li>
+                        <li><strong>Total vs. Exclusive Area:</strong> <em>Total Area</em> is the full zone footprint; <em>Exclusive Area</em> subtracts inner higher-risk zones to match building counts for phased evacuation.</li>
+                    </ul>
+                </div>
+            </div>
+        </details>
 
         <div class="developer-credits">
             Developed by <strong>Dr. Arkaprabha Sau</strong><br>
@@ -351,7 +694,7 @@
         const map = L.map('map').setView([20.5937, 78.9629], 5); // Default to India
 
         // Initialize base maps
-        const darkMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        const streetMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors',
             maxZoom: 19,
             className: 'map-tiles'
@@ -363,19 +706,27 @@
         });
         
         // Add default map
-        darkMap.addTo(map);
+        streetMap.addTo(map);
         
         // Add layer control positioned on the left
         const baseMaps = {
-            "Dark Map": darkMap,
+            "Street Map": streetMap,
             "Satellite View": satelliteMap
         };
         L.control.layers(baseMaps, null, { position: 'topleft' }).addTo(map);
 
+        // State
+        let indiaStatesLayer = null;
+        let threatZonesLayer = null;
+        let buildingsLayer = null;
+        let sourcePointLayer = null;
+        let threatZonesGeoJSON = null;
+        let currentZoneMetrics = null;
+
         // Load India States (From local JS file)
         if (typeof indiaStatesData !== 'undefined') {
             console.log('India states data loaded from JS');
-            L.geoJSON(indiaStatesData, {
+            indiaStatesLayer = L.geoJSON(indiaStatesData, {
                 style: {
                     color: '#ffffff',
                     weight: 1,
@@ -388,11 +739,6 @@
             console.error('India states data not found. Check india_states.js');
         }
 
-        // State
-        let threatZonesLayer = null;
-        let buildingsLayer = null;
-        let threatZonesGeoJSON = null;
-
         // DOM Elements
         const fileInput = document.getElementById('kml-upload');
         const uploadText = document.getElementById('upload-text');
@@ -402,6 +748,48 @@
         const countRed = document.getElementById('count-red');
         const countOrange = document.getElementById('count-orange');
         const countYellow = document.getElementById('count-yellow');
+        const distRed = document.getElementById('dist-red');
+        const distOrange = document.getElementById('dist-orange');
+        const distYellow = document.getElementById('dist-yellow');
+        const areaTotalRed = document.getElementById('area-total-red');
+        const areaTotalOrange = document.getElementById('area-total-orange');
+        const areaTotalYellow = document.getElementById('area-total-yellow');
+        const areaExclRed = document.getElementById('area-excl-red');
+        const areaExclOrange = document.getElementById('area-excl-orange');
+        const areaExclYellow = document.getElementById('area-excl-yellow');
+        const themeToggle = document.getElementById('theme-toggle');
+        const themeDayOption = themeToggle ? themeToggle.querySelector('.theme-day') : null;
+        const themeNightOption = themeToggle ? themeToggle.querySelector('.theme-night') : null;
+
+        function applyTheme(mode) {
+            const isDay = mode === 'day';
+            document.body.classList.toggle('day-mode', isDay);
+
+            if (themeToggle && themeDayOption && themeNightOption) {
+                themeDayOption.classList.toggle('active', isDay);
+                themeNightOption.classList.toggle('active', !isDay);
+                themeToggle.setAttribute('aria-checked', String(isDay));
+                themeToggle.setAttribute('title', isDay ? 'Switch to Night Mode' : 'Switch to Day Mode');
+            }
+
+            if (indiaStatesLayer) {
+                indiaStatesLayer.setStyle({
+                    color: isDay ? '#334155' : '#ffffff',
+                    opacity: isDay ? 0.55 : 0.7
+                });
+            }
+        }
+
+        const savedTheme = localStorage.getItem('aloha-theme') === 'day' ? 'day' : 'night';
+        applyTheme(savedTheme);
+
+        if (themeToggle) {
+            themeToggle.addEventListener('click', function () {
+                const nextTheme = document.body.classList.contains('day-mode') ? 'night' : 'day';
+                applyTheme(nextTheme);
+                localStorage.setItem('aloha-theme', nextTheme);
+            });
+        }
 
         // Event Listeners
         fileInput.addEventListener('change', handleFileUpload);
@@ -445,6 +833,159 @@
             return null;
         }
 
+        function extractSourcePoint(geojson) {
+            if (!geojson || !Array.isArray(geojson.features)) return null;
+            for (const feature of geojson.features) {
+                if (!feature.geometry || feature.geometry.type !== 'Point') continue;
+                const name = feature.properties && feature.properties.name
+                    ? String(feature.properties.name).toLowerCase()
+                    : '';
+                if (name.includes('source')) {
+                    const coords = feature.geometry.coordinates;
+                    if (Array.isArray(coords) && coords.length >= 2) {
+                        return turf.point([coords[0], coords[1]]);
+                    }
+                }
+            }
+            return null;
+        }
+
+        function formatDistance(meters) {
+            if (meters === null || meters === undefined || !Number.isFinite(meters)) return 'N/A';
+            if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
+            return `${Math.round(meters).toLocaleString()} m`;
+        }
+
+        function formatArea(areaM2) {
+            if (areaM2 === null || areaM2 === undefined || !Number.isFinite(areaM2)) return '--';
+            if (areaM2 >= 100000) return `${(areaM2 / 1000000).toFixed(2)} km²`;
+            return `${Math.round(areaM2).toLocaleString()} m²`;
+        }
+
+        function cleanZoneFeature(feature) {
+            const polyFeature = {
+                type: 'Feature',
+                properties: {},
+                geometry: feature.geometry
+            };
+            try {
+                return turf.cleanCoords(polyFeature);
+            } catch (e) {
+                return polyFeature;
+            }
+        }
+
+        function unionFeatures(featureList) {
+            if (!featureList || featureList.length === 0) return null;
+            let merged = cleanZoneFeature(featureList[0]);
+            for (let i = 1; i < featureList.length; i++) {
+                try {
+                    const next = turf.union(merged, cleanZoneFeature(featureList[i]));
+                    if (next) merged = next;
+                } catch (e) {
+                    console.warn('Union failed for zone polygon:', e);
+                }
+            }
+            return merged;
+        }
+
+        function safeDifferenceArea(outerFeature, innerFeature, outerTotalArea, innerTotalArea) {
+            if (!outerFeature) return null;
+            if (!innerFeature) return outerTotalArea;
+            try {
+                const diff = turf.difference(outerFeature, innerFeature);
+                if (!diff) {
+                    try {
+                        if (turf.booleanWithin(outerFeature, innerFeature)) return 0;
+                    } catch (e) { }
+                    return Math.max(0, outerTotalArea - innerTotalArea);
+                }
+                return turf.area(diff);
+            } catch (e) {
+                console.warn('Difference failed, using area fallback:', e);
+                return Math.max(0, outerTotalArea - innerTotalArea);
+            }
+        }
+
+        function computeMaxDistanceFromSource(zoneFeature, sourcePoint) {
+            if (!zoneFeature || !sourcePoint) return null;
+            let maxDist = null;
+            turf.coordEach(zoneFeature, function (coord) {
+                if (!Array.isArray(coord) || coord.length < 2) return;
+                const d = turf.distance(sourcePoint, turf.point([coord[0], coord[1]]), { units: 'meters' });
+                if (maxDist === null || d > maxDist) {
+                    maxDist = d;
+                }
+            });
+            return maxDist;
+        }
+
+        function computeZoneMetrics(geojson, sourcePoint) {
+            const grouped = { red: [], orange: [], yellow: [] };
+            geojson.features.forEach(feature => {
+                const key = getZoneColorKey(feature);
+                if (key) grouped[key].push(feature);
+            });
+
+            const unions = {
+                red: unionFeatures(grouped.red),
+                orange: unionFeatures(grouped.orange),
+                yellow: unionFeatures(grouped.yellow)
+            };
+
+            const totalAreas = {
+                red: unions.red ? turf.area(unions.red) : null,
+                orange: unions.orange ? turf.area(unions.orange) : null,
+                yellow: unions.yellow ? turf.area(unions.yellow) : null
+            };
+
+            const innerForYellow = unionFeatures([unions.red, unions.orange].filter(Boolean));
+            const innerForYellowArea = innerForYellow ? turf.area(innerForYellow) : 0;
+
+            const exclAreas = {
+                red: totalAreas.red,
+                orange: safeDifferenceArea(unions.orange, unions.red, totalAreas.orange, totalAreas.red || 0),
+                yellow: safeDifferenceArea(unions.yellow, innerForYellow, totalAreas.yellow, innerForYellowArea)
+            };
+
+            const metrics = {};
+            for (const key of ['red', 'orange', 'yellow']) {
+                const zoneUnion = unions[key];
+                if (!zoneUnion) {
+                    metrics[key] = {
+                        hasZone: false,
+                        maxDistText: '--',
+                        totalAreaText: '--',
+                        exclusiveAreaText: '--'
+                    };
+                    continue;
+                }
+                const maxDistM = computeMaxDistanceFromSource(zoneUnion, sourcePoint);
+                metrics[key] = {
+                    hasZone: true,
+                    maxDistText: formatDistance(maxDistM),
+                    totalAreaText: formatArea(totalAreas[key]),
+                    exclusiveAreaText: formatArea(exclAreas[key])
+                };
+            }
+            return metrics;
+        }
+
+        function bindThreatZoneTooltips(countsByZone) {
+            if (!threatZonesLayer || !currentZoneMetrics) return;
+            threatZonesLayer.eachLayer(function (layer) {
+                const key = getZoneColorKey(layer.feature);
+                if (!key || !currentZoneMetrics[key]) return;
+                const m = currentZoneMetrics[key];
+                const label = key.charAt(0).toUpperCase() + key.slice(1);
+                const countPart = countsByZone ? `Buildings: ${countsByZone[key]} | ` : '';
+                layer.unbindTooltip();
+                layer.bindTooltip(
+                    `${label} Zone | ${countPart}Max Dist: ${m.maxDistText} | Total Area: ${m.totalAreaText} | Exclusive Area: ${m.exclusiveAreaText}`
+                );
+            });
+        }
+
         function processKML(kmlText) {
             try {
                 const parser = new DOMParser();
@@ -465,8 +1006,17 @@
                 // Clear existing layers
                 if (threatZonesLayer) map.removeLayer(threatZonesLayer);
                 if (buildingsLayer) map.removeLayer(buildingsLayer);
+                if (sourcePointLayer) {
+                    map.removeLayer(sourcePointLayer);
+                    sourcePointLayer = null;
+                }
 
                 updateCounts(0, 0, 0);
+                resetZoneMetrics();
+
+                const sourcePoint = extractSourcePoint(geojson);
+                currentZoneMetrics = computeZoneMetrics(geojson, sourcePoint);
+                updateZoneMetrics(currentZoneMetrics);
 
                 // Add to map
                 threatZonesLayer = L.geoJSON(geojson, {
@@ -493,6 +1043,19 @@
                     }
                 }).addTo(map);
 
+                bindThreatZoneTooltips(null);
+
+                if (sourcePoint) {
+                    const [srcLon, srcLat] = sourcePoint.geometry.coordinates;
+                    sourcePointLayer = L.circleMarker([srcLat, srcLon], {
+                        radius: 6,
+                        color: '#ffffff',
+                        weight: 2,
+                        fillColor: '#ef4444',
+                        fillOpacity: 1
+                    }).bindTooltip('ALOHA Source Point').addTo(map);
+                }
+
                 const threatZonePolygons = {
                     type: 'FeatureCollection',
                     features: geojson.features.filter(f => getZoneColorKey(f) !== null)
@@ -514,7 +1077,7 @@
 
             } catch (error) {
                 console.error(error);
-                statusMessage.style.color = '#fca5a5';
+                statusMessage.style.color = 'var(--error-text)';
                 statusMessage.textContent = 'Error parsing KML: ' + error.message;
                 showLoading(false);
             }
@@ -984,7 +1547,7 @@
 
             } catch (error) {
                 console.error(error);
-                statusMessage.style.color = '#fca5a5';
+                statusMessage.style.color = 'var(--error-text)';
                 statusMessage.textContent = 'Error fetching buildings: ' + error.message;
                 showLoading(false);
             }
@@ -1085,6 +1648,7 @@
                 }
 
                 updateCounts(redCount, orangeCount, yellowCount);
+                bindThreatZoneTooltips({ red: redCount, orange: orangeCount, yellow: yellowCount });
                 statusMessage.style.color = '';
                 statusMessage.textContent = `Analysis complete: ${affectedBuildings.length} affected (${totalPolygons} buildings checked via ${lastDataSourceLabel}).`;
                 showLoading(false);
@@ -1095,6 +1659,28 @@
             countRed.textContent = r;
             countOrange.textContent = o;
             countYellow.textContent = y;
+        }
+
+        function resetZoneMetrics() {
+            const empty = {
+                red: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' },
+                orange: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' },
+                yellow: { maxDistText: '--', totalAreaText: '--', exclusiveAreaText: '--' }
+            };
+            updateZoneMetrics(empty);
+        }
+
+        function updateZoneMetrics(metrics) {
+            if (!metrics) return;
+            distRed.textContent = metrics.red.maxDistText;
+            distOrange.textContent = metrics.orange.maxDistText;
+            distYellow.textContent = metrics.yellow.maxDistText;
+            areaTotalRed.textContent = metrics.red.totalAreaText;
+            areaTotalOrange.textContent = metrics.orange.totalAreaText;
+            areaTotalYellow.textContent = metrics.yellow.totalAreaText;
+            areaExclRed.textContent = metrics.red.exclusiveAreaText;
+            areaExclOrange.textContent = metrics.orange.exclusiveAreaText;
+            areaExclYellow.textContent = metrics.yellow.exclusiveAreaText;
         }
 
         function showLoading(show, text = 'Loading...') {

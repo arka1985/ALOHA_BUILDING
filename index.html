@@ -22,8 +22,14 @@
 
     <div class="glass-panel">
         <div class="header">
-            <h1>ALOHA Threat Analyzer</h1>
-            <p>Upload .kml to count buildings in threat zones</p>
+            <div class="header-top">
+                <h1>ALOHA Threat Analyzer</h1>
+                <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Toggle Day and Night mode" title="Switch to Day Mode">
+                    <span class="theme-option theme-day" data-mode="day">☀️ Day</span>
+                    <span class="theme-option theme-night active" data-mode="night">🌙 Night</span>
+                </button>
+            </div>
+            <p>An AI-Assisted Tool for Emergency Preparedness and Response Assistance</p>
         </div>
 
         <div class="upload-section">
@@ -32,33 +38,104 @@
             </label>
             <input type="file" id="kml-upload" accept=".kml" hidden>
             <div id="file-name" class="file-status">No file chosen</div>
+
+            <div class="resource-actions">
+                <a href="uploads/AIIHPH_BN_CAMPUS_AMMONIA.kml" download="AIIHPH_BN_CAMPUS_AMMONIA.kml" class="action-btn primary-resource">
+                    <span>📥</span>
+                    <span>Download AIIHPH BN Campus KML</span>
+                </a>
+                <div class="action-row">
+                    <a href="GoogleEarthProSetup.exe" download="GoogleEarthProSetup.exe" class="action-btn">
+                        <span>🌍</span>
+                        <span>Google Earth Pro (Win)</span>
+                    </a>
+                    <a href="https://www.google.com/earth/about/versions/" target="_blank" rel="noopener noreferrer" class="action-btn">
+                        <span>🌐</span>
+                        <span>Other Earth Versions</span>
+                    </a>
+                </div>
+            </div>
         </div>
 
         <div class="stats-container">
             <div class="stat-card red-zone">
                 <div class="zone-icon">🔴</div>
                 <div class="stat-info">
-                    <h3>Red Zone</h3>
-                    <span class="count" id="count-red">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Red Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-red">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-red">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-red">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-red">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
             
             <div class="stat-card orange-zone">
                 <div class="zone-icon">🟠</div>
                 <div class="stat-info">
-                    <h3>Orange Zone</h3>
-                    <span class="count" id="count-orange">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Orange Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-orange">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-orange">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-orange">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-orange">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <div class="stat-card yellow-zone">
                 <div class="zone-icon">🟡</div>
                 <div class="stat-info">
-                    <h3>Yellow Zone</h3>
-                    <span class="count" id="count-yellow">0</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Yellow Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-yellow">0</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-yellow">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-yellow">--</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-yellow">--</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -69,6 +146,28 @@
         </div>
         
         <div id="status-message"></div>
+
+        <details class="guide-section" open>
+            <summary>Quick Guide &amp; Interpretation</summary>
+            <div class="guide-content">
+                <div class="guide-block">
+                    <h4>Google Earth Pro &amp; KML</h4>
+                    <ul>
+                        <li>Install <strong>Google Earth Pro (Win)</strong> or choose another OS from <strong>Other Earth Versions</strong>.</li>
+                        <li>Download the <strong>AIIHPH BN Campus KML</strong> (or your ALOHA export) and open it via <strong>File &rarr; Open</strong> to view 3D terrain, confidence lines, and landmarks.</li>
+                    </ul>
+                </div>
+                <div class="guide-block">
+                    <h4>Native Map &amp; Result Interpretation</h4>
+                    <ul>
+                        <li>Click <strong>Upload KML File</strong> to map threat zones and automatically fetch affected buildings.</li>
+                        <li><strong>Building Count:</strong> Structures with &gt;50% footprint inside a zone, prioritized by severity (<strong>Red &gt; Orange &gt; Yellow</strong>) without double-counting.</li>
+                        <li><strong>Max Dist. from Source:</strong> Furthest reach from the <em>ALOHA Source Point</em> (<code>N/A</code> if absent).</li>
+                        <li><strong>Total vs. Exclusive Area:</strong> <em>Total Area</em> is the full zone footprint; <em>Exclusive Area</em> subtracts inner higher-risk zones to match building counts for phased evacuation.</li>
+                    </ul>
+                </div>
+            </div>
+        </details>
     </div>
 
     <!-- Libraries -->

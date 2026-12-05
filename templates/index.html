@@ -27,8 +27,14 @@
 
     <div class="glass-panel">
         <div class="header">
-            <h1>ALOHA Threat Analyzer</h1>
-            <p>Upload .kml to count buildings in threat zones</p>
+            <div class="header-top">
+                <h1>ALOHA Threat Analyzer</h1>
+                <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Toggle Day and Night mode" title="Switch to Day Mode">
+                    <span class="theme-option theme-day" data-mode="day">☀️ Day</span>
+                    <span class="theme-option theme-night active" data-mode="night">🌙 Night</span>
+                </button>
+            </div>
+            <p>An AI-Assisted Tool for Emergency Preparedness and Response Assistance</p>
         </div>
 
         <div class="upload-section">
@@ -40,40 +46,133 @@
                 <input type="file" name="kml_file" id="kml-upload" accept=".kml" hidden
                     onchange="document.getElementById('upload-form').submit(); document.getElementById('upload-text').textContent = 'Analyzing...';">
             </form>
+
+            <div class="resource-actions">
+                <a href="{{ url_for('download_aiihph_kml') }}" download="AIIHPH_BN_CAMPUS_AMMONIA.kml" class="action-btn primary-resource">
+                    <span>📥</span>
+                    <span>Download AIIHPH BN Campus KML</span>
+                </a>
+                <div class="action-row">
+                    <a href="{{ url_for('download_google_earth_pro') }}" download="GoogleEarthProSetup.exe" class="action-btn">
+                        <span>🌍</span>
+                        <span>Google Earth Pro (Win)</span>
+                    </a>
+                    <a href="https://www.google.com/earth/about/versions/" target="_blank" rel="noopener noreferrer" class="action-btn">
+                        <span>🌐</span>
+                        <span>Other Earth Versions</span>
+                    </a>
+                </div>
+            </div>
         </div>
 
         <div class="stats-container">
             <div class="stat-card red-zone">
                 <div class="zone-icon">🔴</div>
                 <div class="stat-info">
-                    <h3>Red Zone</h3>
-                    <span class="count" id="count-red">{{ counts.red if counts else 0 }}</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Red Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-red">{{ counts.red if counts else 0 }}</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-red">{{ zone_metrics.red.max_dist if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-red">{{ zone_metrics.red.total_area if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-red">{{ zone_metrics.red.exclusive_area if zone_metrics else '--' }}</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <div class="stat-card orange-zone">
                 <div class="zone-icon">🟠</div>
                 <div class="stat-info">
-                    <h3>Orange Zone</h3>
-                    <span class="count" id="count-orange">{{ counts.orange if counts else 0 }}</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Orange Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-orange">{{ counts.orange if counts else 0 }}</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-orange">{{ zone_metrics.orange.max_dist if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-orange">{{ zone_metrics.orange.total_area if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-orange">{{ zone_metrics.orange.exclusive_area if zone_metrics else '--' }}</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <div class="stat-card yellow-zone">
                 <div class="zone-icon">🟡</div>
                 <div class="stat-info">
-                    <h3>Yellow Zone</h3>
-                    <span class="count" id="count-yellow">{{ counts.yellow if counts else 0 }}</span>
-                    <span class="label">Buildings</span>
+                    <div class="stat-header">
+                        <h3>Yellow Zone</h3>
+                        <div class="stat-count-wrap">
+                            <span class="count" id="count-yellow">{{ counts.yellow if counts else 0 }}</span>
+                            <span class="label">Buildings</span>
+                        </div>
+                    </div>
+                    <div class="zone-metrics">
+                        <div class="metric-item">
+                            <span class="metric-label">Max Dist. from Source</span>
+                            <span class="metric-value" id="dist-yellow">{{ zone_metrics.yellow.max_dist if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Total Zone Area</span>
+                            <span class="metric-value" id="area-total-yellow">{{ zone_metrics.yellow.total_area if zone_metrics else '--' }}</span>
+                        </div>
+                        <div class="metric-item">
+                            <span class="metric-label">Exclusive Zone Area</span>
+                            <span class="metric-value" id="area-excl-yellow">{{ zone_metrics.yellow.exclusive_area if zone_metrics else '--' }}</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
 
         {% if error_message %}
-        <div id="status-message" style="color: #fca5a5;">{{ error_message }}</div>
+        <div id="status-message" style="color: var(--error-text);">{{ error_message }}</div>
         {% endif %}
+
+        <details class="guide-section" open>
+            <summary>Quick Guide &amp; Interpretation</summary>
+            <div class="guide-content">
+                <div class="guide-block">
+                    <h4>Google Earth Pro &amp; KML</h4>
+                    <ul>
+                        <li>Install <strong>Google Earth Pro (Win)</strong> or choose another OS from <strong>Other Earth Versions</strong>.</li>
+                        <li>Download the <strong>AIIHPH BN Campus KML</strong> (or your ALOHA export) and open it via <strong>File &rarr; Open</strong> to view 3D terrain, confidence lines, and landmarks.</li>
+                    </ul>
+                </div>
+                <div class="guide-block">
+                    <h4>Native Map &amp; Result Interpretation</h4>
+                    <ul>
+                        <li>Click <strong>Upload KML File</strong> to map threat zones and automatically fetch affected buildings.</li>
+                        <li><strong>Building Count:</strong> Structures with &gt;50% footprint inside a zone, prioritized by severity (<strong>Red &gt; Orange &gt; Yellow</strong>) without double-counting.</li>
+                        <li><strong>Max Dist. from Source:</strong> Furthest reach from the <em>ALOHA Source Point</em> (<code>N/A</code> if absent).</li>
+                        <li><strong>Total vs. Exclusive Area:</strong> <em>Total Area</em> is the full zone footprint; <em>Exclusive Area</em> subtracts inner higher-risk zones to match building counts for phased evacuation.</li>
+                    </ul>
+                </div>
+            </div>
+        </details>
 
         <div class="developer-credits">
             Developed by <strong>Dr. Arkaprabha Sau</strong><br>
@@ -90,7 +189,8 @@
             top: 0;
             left: 0;
             z-index: 1;
-            background-color: #111;
+            background-color: var(--bg-color);
+            transition: background-color 0.3s ease;
         }
 
         #map-container iframe {
@@ -103,8 +203,73 @@
             width: 100%;
             height: 100%;
             background: radial-gradient(circle at center, #222 0%, #111 100%);
+            transition: background 0.3s ease;
+        }
+
+        body.day-mode .placeholder-map {
+            background: radial-gradient(circle at center, #f8fafc 0%, #cbd5e1 100%);
         }
     </style>
+
+    <script>
+        const themeToggle = document.getElementById('theme-toggle');
+        const themeDayOption = themeToggle ? themeToggle.querySelector('.theme-day') : null;
+        const themeNightOption = themeToggle ? themeToggle.querySelector('.theme-night') : null;
+
+        function syncFoliumBaseLayer(isDay) {
+            const iframe = document.querySelector('#map-container iframe');
+            if (!iframe) return;
+            try {
+                const doc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+                if (!doc) return;
+                const targetName = isDay ? 'Day Map' : 'Dark Map';
+                const labels = doc.querySelectorAll('.leaflet-control-layers-base label');
+                for (const label of labels) {
+                    if (label.textContent && label.textContent.trim() === targetName) {
+                        const input = label.querySelector('input[type="radio"]');
+                        if (input && !input.checked) {
+                            input.click();
+                        }
+                        break;
+                    }
+                }
+            } catch (e) {
+                // Ignore cross-origin restrictions if any
+            }
+        }
+
+        function applyTheme(mode) {
+            const isDay = mode === 'day';
+            document.body.classList.toggle('day-mode', isDay);
+
+            if (themeToggle && themeDayOption && themeNightOption) {
+                themeDayOption.classList.toggle('active', isDay);
+                themeNightOption.classList.toggle('active', !isDay);
+                themeToggle.setAttribute('aria-checked', String(isDay));
+                themeToggle.setAttribute('title', isDay ? 'Switch to Night Mode' : 'Switch to Day Mode');
+            }
+
+            syncFoliumBaseLayer(isDay);
+        }
+
+        const savedTheme = localStorage.getItem('aloha-theme') === 'day' ? 'day' : 'night';
+        applyTheme(savedTheme);
+
+        if (themeToggle) {
+            themeToggle.addEventListener('click', function () {
+                const nextTheme = document.body.classList.contains('day-mode') ? 'night' : 'day';
+                applyTheme(nextTheme);
+                localStorage.setItem('aloha-theme', nextTheme);
+            });
+        }
+
+        const mapIframe = document.querySelector('#map-container iframe');
+        if (mapIframe) {
+            mapIframe.addEventListener('load', function () {
+                syncFoliumBaseLayer(document.body.classList.contains('day-mode'));
+            });
+        }
+    </script>
 
 </body>
 
